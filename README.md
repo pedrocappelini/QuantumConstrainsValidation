@@ -26,6 +26,10 @@ teleportation-c6
 teleportation-c7
 teleportation-c9
 teleportation-c10
+grover
+grover-mutant
+qft
+qft-mutant
 ```
 
 To validate the working teleportation circuit:
@@ -47,6 +51,10 @@ cargo run -- teleportation-c6
 cargo run -- teleportation-c7
 cargo run -- teleportation-c9
 cargo run -- teleportation-c10
+cargo run -- grover
+cargo run -- grover-mutant
+cargo run -- qft
+cargo run -- qft-mutant
 ```
 
 A malformed circuit exits with status `1` and prints the violations found. For example:
@@ -78,6 +86,8 @@ A gate cannot operate on a qubit after that qubit has been measured.
 ### C10: Reset safety
 
 A reset must have a previous reachable operation on the same qubit.
+
+The Grover mutant tests the terminal measurement rule. In the current validator, using a qubit after measuring it is C9; C10 is the reset rule.
 
 ## Reachability
 

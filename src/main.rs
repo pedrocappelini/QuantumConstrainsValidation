@@ -1,4 +1,5 @@
 mod circuits;
+mod custom_gate_validation;
 mod metamodel;
 mod mutants;
 mod validation;
@@ -24,6 +25,10 @@ fn main() {
         "teleportation-c7" => mutants::teleportation::c7::validate_all(),
         "teleportation-c9" => mutants::teleportation::c9::validate_all(),
         "teleportation-c10" => mutants::teleportation::c10::validate_all(),
+        "grover" => circuits::grover::validate_all(),
+        "grover-mutant" => mutants::grover::grover::validate_all(),
+        "qft" => circuits::qft::validate_all(),
+        "qft-mutant" => mutants::qft::validate_all(),
         "list" => {
             print_circuits();
             return;
@@ -51,6 +56,10 @@ fn print_circuits() {
     println!("teleportation-c7");
     println!("teleportation-c9");
     println!("teleportation-c10");
+    println!("grover");
+    println!("grover-mutant");
+    println!("qft");
+    println!("qft-mutant");
 }
 
 fn print_usage() {
@@ -61,4 +70,8 @@ fn print_usage() {
     println!("  cargo run -- teleportation-c7");
     println!("  cargo run -- teleportation-c9");
     println!("  cargo run -- teleportation-c10");
+    println!("  cargo run -- grover");
+    println!("  cargo run -- grover-mutant");
+    println!("  cargo run -- qft");
+    println!("  cargo run -- qft-mutant");
 }

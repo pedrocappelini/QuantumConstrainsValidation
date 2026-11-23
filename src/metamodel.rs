@@ -1,3 +1,5 @@
+use crate::custom_gate_validation::CustomGate;
+
 //ENUMS
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GateType {
@@ -8,6 +10,7 @@ pub enum GateType {
     Cnot,
     Cz,
     Swap,
+    Custom,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -59,6 +62,7 @@ pub struct GateNode {
     pub controls: Vec<String>,
     pub classical_depends_on: Vec<String>,
     pub phase_exact: bool,
+    pub custom_gate: Option<CustomGate>,
 }
 
 pub struct MeasureNode {
@@ -141,6 +145,7 @@ impl GateNode {
             controls: Vec::new(),
             classical_depends_on: Vec::new(),
             phase_exact: true,
+            custom_gate: None,
         }
     }
     pub fn validate(&self) -> Result<(), String> {
@@ -162,6 +167,24 @@ impl GateNode {
             GateType::Swap => {
                 if self.targets.len() != 2 || self.controls.len() != 0 {
                     return Err("SWAP gate type mismatch".to_string());
+                }
+            }
+            GateType::Custom => {
+                if self.custom_gate.is_none() {
+                    return Err("Custom gate must contain a matrix".to_string());
+                }
+
+                let custom_gate = self.custom_gate.as_ref().unwrap();
+                let qubit_count = self.targets.len() + self.controls.len();
+
+                if custom_gate.qubit_count != qubit_count {
+                    return Err(
+                        "Custom gate matrix qubit count does not match gate operands".to_string(),
+                    );
+                }
+
+                if let Err(error) = custom_gate.validate() {
+                    return Err(error);
                 }
             }
         }

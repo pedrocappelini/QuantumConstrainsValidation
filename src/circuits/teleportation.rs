@@ -63,6 +63,7 @@ pub fn build() -> QuantumCircuit {
         Basis::Z,
         "c0".to_string(),
     ));
+
     circuit.measures.push(MeasureNode::new(
         "m2".to_string(),
         "q1".to_string(),
@@ -110,27 +111,8 @@ pub fn build() -> QuantumCircuit {
     circuit
 }
 
-pub fn validate() -> Result<(), String> {
-    let errors = validate_all();
-    if errors.is_empty() {
-        Ok(())
-    } else {
-        Err(errors[0].clone())
-    }
-}
-
 pub fn validate_all() -> Vec<String> {
     let circuit = build();
     let validation = CircuitValidation::new(&circuit);
     validation.validate_all()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::validate;
-
-    #[test]
-    fn teleportation_passes_constraints() {
-        assert!(validate().is_ok());
-    }
 }

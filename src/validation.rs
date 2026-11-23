@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::metamodel::QuantumCircuit;
+use crate::metamodel::{GateType, QuantumCircuit};
 
 pub struct ValidationConfig {
     pub strict_measurement_checks: bool,
@@ -52,6 +52,28 @@ impl<'a> CircuitValidation<'a> {
         let mut errors: Vec<String> = Vec::new();
         let circuit = self.circuit;
         let config = &self.config;
+
+        for gate in &circuit.gates {
+            if gate.gate_type == GateType::Custom {
+                if gate.custom_gate.is_none() {
+                    errors.push(format!("Gate '{}' is custom but has no matrix", gate.id));
+                } else {
+                    let custom_gate = gate.custom_gate.as_ref().unwrap();
+                    let operand_count = gate.targets.len() + gate.controls.len();
+
+                    if custom_gate.qubit_count != operand_count {
+                        errors.push(format!(
+                            "Gate '{}' custom matrix describes {} qubit(s), but the gate uses {}",
+                            gate.id, custom_gate.qubit_count, operand_count
+                        ));
+                    }
+
+                    if let Err(error) = custom_gate.validate() {
+                        errors.push(format!("Gate '{}': {}", gate.id, error));
+                    }
+                }
+            }
+        }
 
         let mut qubit_ids: Vec<String> = Vec::new();
         for q in &circuit.qubits {
