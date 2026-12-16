@@ -20,22 +20,19 @@ fn main() {
     };
 
     let errors = match circuit_name.as_str() {
-        "bv-barrier" => circuits::barrier_bv::validate_all(),
-        "bv-barrier-mutant" => mutants::barrier_bv::validate_all(),
-        "simple-barrier" => circuits::simple_barrier::validate_all(),
-        "SBmutant1" => mutants::simple_barrier::sb_mutant1::validate_all(),
-        "SBmutant2" => mutants::simple_barrier::sb_mutant2::validate_all(),
-        "SBmutant3" => mutants::simple_barrier::sb_mutant3::validate_all(),
+        //teleportation
         "teleportation" => circuits::teleportation::validate_all(),
-        "teleportation-c6" => mutants::teleportation::c6::validate_all(),
-        "teleportation-c7" => mutants::teleportation::c7::validate_all(),
-        "teleportation-c9" => mutants::teleportation::c9::validate_all(),
-        "teleportation-c10" => mutants::teleportation::c10::validate_all(),
-        "grover" => circuits::grover::validate_all(),
-        "grover-mutant" => mutants::grover::grover::validate_all(),
+        "telem1" => mutants::teleportation::telem1::validate_all(),
+        //qft
         "qft" => circuits::qft::validate_all(),
-        "qft-mutant" => mutants::qft::validate_all(),
-        "custom-phase" => circuits::custom_phase::validate_all(),
+        "qftNU" => mutants::qft::qft_non_unitary::validate_all(),
+        "qftAM" => mutants::qft::qft_after_measure::validate_all(),
+        //grover
+        "grover" => circuits::grover::validate_all(),
+        "groverSC" => mutants::grover::grover_self_controlled::validate_all(),
+        "groverFO" => mutants::grover::grover_fail_ordered::validate_all(),
+        "groverLoop" => mutants::grover::grover_loop::validate_all(),
+
         "list" => {
             print_circuits();
             return;
@@ -58,41 +55,30 @@ fn main() {
 }
 
 fn print_circuits() {
-    println!("bv-barrier");
-    println!("bv-barrier-mutant");
-    println!("simple-barrier");
-    println!("SBmutant1");
-    println!("SBmutant2");
-    println!("SBmutant3");
     println!("teleportation");
-    println!("teleportation-c6");
-    println!("teleportation-c7");
-    println!("teleportation-c9");
-    println!("teleportation-c10");
-    println!("grover");
-    println!("grover-mutant");
+    println!("telem1");
+    //
     println!("qft");
-    println!("qft-mutant");
-    println!("custom-phase");
+    println!("qftNU");
+    println!("qftAM");
+    //
+    println!("grover");
+    println!("groverSC");
+    println!("groverFO");
+    println!("groverLoop");
 }
 
 fn print_usage() {
     println!("Choose a circuit to validate:");
-    println!("  cargo run -- list");
-    println!("  cargo run -- bv-barrier");
-    println!("  cargo run -- bv-barrier-mutant");
-    println!("  cargo run -- simple-barrier");
-    println!("  cargo run -- SBmutant1");
-    println!("  cargo run -- SBmutant2");
-    println!("  cargo run -- SBmutant3");
     println!("  cargo run -- teleportation");
-    println!("  cargo run -- teleportation-c6");
-    println!("  cargo run -- teleportation-c7");
-    println!("  cargo run -- teleportation-c9");
-    println!("  cargo run -- teleportation-c10");
-    println!("  cargo run -- grover");
-    println!("  cargo run -- grover-mutant");
+    println!("  cargo run -- telem1");
+    //
     println!("  cargo run -- qft");
-    println!("  cargo run -- qft-mutant");
-    println!("  cargo run -- custom-phase");
+    println!("  cargo run -- qftNU");
+    println!("  cargo run -- qftAM");
+    //
+    println!("  cargo run -- grover");
+    println!("  cargo run -- groverSC");
+    println!("  cargo run -- groverFO");
+    println!("  cargo run -- groverLoop");
 }
