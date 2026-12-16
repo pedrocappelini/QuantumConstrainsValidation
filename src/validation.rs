@@ -1,6 +1,8 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use crate::metamodel::{GateType, QuantumCircuit};
+use crate::metamodel::QuantumCircuit;
+
+type Predecessors = HashMap<String, HashSet<String>>;
 
 pub struct ValidationConfig {
     pub strict_measurement_checks: bool,
@@ -8,6 +10,7 @@ pub struct ValidationConfig {
     pub strict_terminal_measurement_checks: bool,
     pub strict_reset_checks: bool,
     pub strict_cnot_checks: bool,
+    pub strict_parallel_qubit_checks: bool,
 }
 
 impl Default for ValidationConfig {
@@ -18,6 +21,7 @@ impl Default for ValidationConfig {
             strict_terminal_measurement_checks: true,
             strict_reset_checks: true,
             strict_cnot_checks: true,
+            strict_parallel_qubit_checks: true,
         }
     }
 }
@@ -35,257 +39,200 @@ impl<'a> CircuitValidation<'a> {
         }
     }
 
-    pub fn with_config(circuit: &'a QuantumCircuit, config: ValidationConfig) -> Self {
-        Self { circuit, config }
-    }
-
-    pub fn validate(&self) -> Result<(), String> {
-        let errors = self.validate_all();
-        if errors.is_empty() {
-            Ok(())
-        } else {
-            Err(errors[0].clone())
-        }
-    }
-
     pub fn validate_all(&self) -> Vec<String> {
-        let mut errors: Vec<String> = Vec::new();
-        let circuit = self.circuit;
-        let config = &self.config;
+        let mut errors = self.circuit.validate_all();
+        let preds = self.build_reachable_predecessors();
 
-        errors.extend(circuit.validate_barriers());
-
-        for gate in &circuit.gates {
-            if gate.gate_type == GateType::Custom {
-                if gate.custom_gate.is_none() {
-                    errors.push(format!("Gate '{}' is custom but has no matrix", gate.id));
-                } else {
-                    let custom_gate = gate.custom_gate.as_ref().unwrap();
-                    let operand_count = gate.targets.len() + gate.controls.len();
-
-                    if custom_gate.qubit_count != operand_count {
-                        errors.push(format!(
-                            "Gate '{}' custom matrix describes {} qubit(s), but the gate uses {}",
-                            gate.id, custom_gate.qubit_count, operand_count
-                        ));
-                    }
-
-                    if let Err(error) = custom_gate.validate() {
-                        errors.push(format!("Gate '{}': {}", gate.id, error));
-                    }
-                }
-            }
+        if self.config.strict_measurement_checks {
+            self.check_measurements(&mut errors);
         }
-
-        let mut qubit_ids: Vec<String> = Vec::new();
-        for q in &circuit.qubits {
-            qubit_ids.push(q.id.clone());
+        if self.config.strict_classical_dependency_checks {
+            self.check_classical_dependencies(&preds, &mut errors);
         }
-
-        let mut classical_store_names: Vec<String> = Vec::new();
-        for cs in &circuit.classical_stores {
-            classical_store_names.push(cs.name.clone());
+        if self.config.strict_terminal_measurement_checks {
+            self.check_terminal_measurements(&preds, &mut errors);
         }
-
-        let mut measurement_outputs: Vec<String> = Vec::new();
-        for m in &circuit.measures {
-            measurement_outputs.push(m.output.clone());
+        if self.config.strict_reset_checks {
+            self.check_resets(&preds, &mut errors);
         }
-
-        let mut producing_measurement_ids: HashMap<String, Vec<String>> = HashMap::new();
-        for cs in &circuit.classical_stores {
-            let mut ids: Vec<String> = Vec::new();
-            for m in &circuit.measures {
-                if m.output == cs.name {
-                    ids.push(m.id.clone());
-                }
-            }
-            producing_measurement_ids.insert(cs.name.clone(), ids);
-        }
-
-        let mut all_nodes: Vec<String> = Vec::new();
-        all_nodes.push(circuit.initial_node.id.clone());
-        all_nodes.push(circuit.final_node.id.clone());
-        for g in &circuit.gates {
-            all_nodes.push(g.id.clone());
-        }
-        for m in &circuit.measures {
-            all_nodes.push(m.id.clone());
-        }
-        for r in &circuit.resets {
-            all_nodes.push(r.id.clone());
-        }
-        for barrier in &circuit.barriers {
-            all_nodes.push(barrier.id.clone());
-        }
-        for fork in &circuit.fork_nodes {
-            all_nodes.push(fork.id.clone());
-        }
-        for join in &circuit.join_nodes {
-            all_nodes.push(join.id.clone());
-        }
-
-        let mut direct_predecessors: HashMap<String, Vec<String>> = HashMap::new();
-        for node in &all_nodes {
-            let mut predecessors: Vec<String> = Vec::new();
-            for flow in &circuit.flows {
-                if flow.target == *node {
-                    predecessors.push(flow.source.clone());
-                }
-            }
-            direct_predecessors.insert(node.clone(), predecessors);
-        }
-
-        let mut reachable_predecessors: HashMap<String, Vec<String>> = HashMap::new();
-        for node in &all_nodes {
-            let mut reachable: Vec<String> = Vec::new();
-            let mut pending: Vec<String> = Vec::new();
-
-            if let Some(predecessors) = direct_predecessors.get(node) {
-                for predecessor in predecessors {
-                    pending.push(predecessor.clone());
-                }
-            }
-
-            while !pending.is_empty() {
-                let predecessor = pending.pop().unwrap();
-
-                if reachable.contains(&predecessor) {
-                    continue;
-                }
-
-                reachable.push(predecessor.clone());
-
-                if let Some(predecessors) = direct_predecessors.get(&predecessor) {
-                    for next in predecessors {
-                        pending.push(next.clone());
-                    }
-                }
-            }
-
-            reachable_predecessors.insert(node.clone(), reachable);
-        }
-
-        // C6: every measurement must reference an existing qubit and store.
-        if config.strict_measurement_checks {
-            for measurement in &circuit.measures {
-                if !qubit_ids.contains(&measurement.qubit)
-                    || !classical_store_names.contains(&measurement.output)
-                {
-                    errors.push(format!(
-                        "C6 Violation: measurement '{}' references invalid qubit '{}' or classical store '{}'",
-                        measurement.id, measurement.qubit, measurement.output
-                    ));
-                }
-            }
-        }
-
-        // C7: every classical dependency must refer to a completed measurement.
-        if config.strict_classical_dependency_checks {
-            for gate in &circuit.gates {
-                for dependency in &gate.classical_depends_on {
-                    let mut valid_measurement = false;
-                    if let Some(measurement_ids) = producing_measurement_ids.get(dependency) {
-                        if let Some(predecessors) = reachable_predecessors.get(&gate.id) {
-                            for measurement_id in measurement_ids {
-                                if predecessors.contains(measurement_id) {
-                                    valid_measurement = true;
-                                    break;
-                                }
-                            }
-                        }
-                    }
-
-                    if !valid_measurement {
-                        errors.push(format!(
-                            "C7 Violation: gate '{}' depends on classical output '{}' before its measurement was performed",
-                            gate.id, dependency
-                        ));
-                    }
-                }
-            }
-        }
-
-        // C9: a gate cannot operate on a qubit after its measurement.
-        if config.strict_terminal_measurement_checks {
-            for gate in &circuit.gates {
-                for measurement in &circuit.measures {
-                    let uses_same_qubit = gate.targets.contains(&measurement.qubit)
-                        || gate.controls.contains(&measurement.qubit);
-
-                    if uses_same_qubit {
-                        let measurement_is_before_gate =
-                            if let Some(predecessors) = reachable_predecessors.get(&gate.id) {
-                                predecessors.contains(&measurement.id)
-                            } else {
-                                false
-                            };
-
-                        if measurement_is_before_gate {
-                            errors.push(format!(
-                                "C9 Violation: gate '{}' operates on qubit '{}' after measurement '{}'",
-                                gate.id, measurement.qubit, measurement.id
-                            ));
-                        }
-                    }
-                }
-            }
-        }
-
-        // C10: a reset needs a previous operation on its qubit. (Treat as Warning)
-        if config.strict_reset_checks {
-            for reset in &circuit.resets {
-                let mut has_previous_operation = false;
-
-                for gate in &circuit.gates {
-                    if gate.targets.contains(&reset.qubit) || gate.controls.contains(&reset.qubit) {
-                        if let Some(predecessors) = reachable_predecessors.get(&reset.id) {
-                            if predecessors.contains(&gate.id) {
-                                has_previous_operation = true;
-                                break;
-                            }
-                        }
-                    }
-                }
-
-                if !has_previous_operation {
-                    for measurement in &circuit.measures {
-                        if measurement.qubit == reset.qubit {
-                            if let Some(predecessors) = reachable_predecessors.get(&reset.id) {
-                                if predecessors.contains(&measurement.id) {
-                                    has_previous_operation = true;
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if !has_previous_operation {
-                    for previous_reset in &circuit.resets {
-                        if previous_reset.qubit == reset.qubit && previous_reset.id != reset.id {
-                            if let Some(predecessors) = reachable_predecessors.get(&reset.id) {
-                                if predecessors.contains(&previous_reset.id) {
-                                    has_previous_operation = true;
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if !has_previous_operation {
-                    errors.push(format!(
-                        "C10 Violation: reset '{}' targets qubit '{}' with no previous operation",
-                        reset.id, reset.qubit
-                    ));
-                }
-            }
+        if self.config.strict_parallel_qubit_checks {
+            self.check_parallel_qubits(&preds, &mut errors);
         }
 
         // C11 is intentionally disabled, as in the original constraints.
-        let _ = config.strict_cnot_checks;
+        let _ = self.config.strict_cnot_checks;
 
         errors
+    }
+
+    // Graph / Operation Helpers -----------------------------------------------------
+
+    fn is_before(preds: &Predecessors, earlier: &str, later: &str) -> bool {
+        match preds.get(later) {
+            Some(set) => set.contains(earlier),
+            None => false,
+        }
+    }
+
+    fn collect_operations(&self) -> Vec<(String, Vec<String>)> {
+        let mut ops = Vec::new();
+
+        for g in &self.circuit.gates {
+            let mut qubits = g.targets.clone();
+            qubits.extend(g.controls.clone());
+            ops.push((g.id.clone(), qubits));
+        }
+        for m in &self.circuit.measures {
+            ops.push((m.id.clone(), vec![m.qubit.clone()]));
+        }
+        for r in &self.circuit.resets {
+            ops.push((r.id.clone(), vec![r.qubit.clone()]));
+        }
+
+        ops
+    }
+
+    fn build_reachable_predecessors(&self) -> Predecessors {
+        let mut direct: HashMap<&str, Vec<&str>> = HashMap::new();
+        for flow in &self.circuit.flows {
+            direct
+                .entry(flow.target.as_str())
+                .or_default()
+                .push(flow.source.as_str());
+        }
+
+        let mut reachable: Predecessors = HashMap::new();
+
+        for &node in direct.keys() {
+            let mut visited = HashSet::new();
+            let mut stack = direct[node].clone();
+
+            while let Some(prev) = stack.pop() {
+                if !visited.insert(prev.to_string()) {
+                    continue;
+                }
+                if let Some(next_preds) = direct.get(prev) {
+                    stack.extend(next_preds);
+                }
+            }
+
+            reachable.insert(node.to_string(), visited);
+        }
+
+        reachable
+    }
+
+    //Constrains checks ------------------------------------------------------
+
+    /// C6: every measurement must reference an existing qubit and classical store.
+    fn check_measurements(&self, errors: &mut Vec<String>) {
+        let qubit_ids: HashSet<&str> = self.circuit.qubits.iter().map(|q| q.id.as_str()).collect();
+        let store_names: HashSet<&str> = self
+            .circuit
+            .classical_stores
+            .iter()
+            .map(|cs| cs.name.as_str())
+            .collect();
+
+        for m in &self.circuit.measures {
+            if !qubit_ids.contains(m.qubit.as_str()) || !store_names.contains(m.output.as_str()) {
+                errors.push(format!(
+                    "C6 Violation: measurement '{}' references invalid qubit '{}' or classical store '{}'",
+                    m.id, m.qubit, m.output
+                ));
+            }
+        }
+    }
+
+    /// C7: every classical dependency must refer to a completed measurement.
+    fn check_classical_dependencies(&self, preds: &Predecessors, errors: &mut Vec<String>) {
+        for gate in &self.circuit.gates {
+            for dep in &gate.classical_depends_on {
+                let mut satisfied = false;
+
+                for m in &self.circuit.measures {
+                    if m.output == *dep && Self::is_before(preds, &m.id, &gate.id) {
+                        satisfied = true;
+                        break;
+                    }
+                }
+
+                if !satisfied {
+                    errors.push(format!(
+                        "C7 Violation: gate '{}' depends on classical output '{}' before its measurement was performed",
+                        gate.id, dep
+                    ));
+                }
+            }
+        }
+    }
+
+    /// C9: a gate cannot operate on a qubit after its measurement.
+    fn check_terminal_measurements(&self, preds: &Predecessors, errors: &mut Vec<String>) {
+        for gate in &self.circuit.gates {
+            for m in &self.circuit.measures {
+                let uses_same_qubit =
+                    gate.targets.contains(&m.qubit) || gate.controls.contains(&m.qubit);
+
+                if uses_same_qubit && Self::is_before(preds, &m.id, &gate.id) {
+                    errors.push(format!(
+                        "C9 Violation: gate '{}' operates on qubit '{}' after measurement '{}'",
+                        gate.id, m.qubit, m.id
+                    ));
+                }
+            }
+        }
+    }
+
+    /// C10: a reset needs a previous operation on its qubit.
+    fn check_resets(&self, preds: &Predecessors, errors: &mut Vec<String>) {
+        let ops = self.collect_operations();
+
+        for reset in &self.circuit.resets {
+            let mut has_previous = false;
+
+            for (op_id, op_qubits) in &ops {
+                if *op_id != reset.id
+                    && op_qubits.contains(&reset.qubit)
+                    && Self::is_before(preds, op_id, &reset.id)
+                {
+                    has_previous = true;
+                    break;
+                }
+            }
+
+            if !has_previous {
+                errors.push(format!(
+                    "C10 Violation: reset '{}' targets qubit '{}' with no previous operation",
+                    reset.id, reset.qubit
+                ));
+            }
+        }
+    }
+
+    /// C13: operations sharing a qubit must be ordered in the flow graph.
+    fn check_parallel_qubits(&self, preds: &Predecessors, errors: &mut Vec<String>) {
+        let ops = self.collect_operations();
+
+        for i in 0..ops.len() {
+            for j in (i + 1)..ops.len() {
+                let (id_a, qubits_a) = &ops[i];
+                let (id_b, qubits_b) = &ops[j];
+
+                let shared_qubit = qubits_a.iter().find(|q| qubits_b.contains(q));
+
+                if let Some(qubit) = shared_qubit {
+                    let ordered =
+                        Self::is_before(preds, id_a, id_b) || Self::is_before(preds, id_b, id_a);
+
+                    if !ordered {
+                        errors.push(format!(
+                            "C13 Violation: operations '{}' and '{}' both use qubit '{}' but are unordered (parallel)",
+                            id_a, id_b, qubit
+                        ));
+                    }
+                }
+            }
+        }
     }
 }
