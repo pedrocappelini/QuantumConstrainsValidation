@@ -11,6 +11,7 @@ pub struct ValidationConfig {
     pub strict_reset_checks: bool,
     pub strict_cnot_checks: bool,
     pub strict_parallel_qubit_checks: bool,
+    pub strict_acyclic_checks: bool,
 }
 
 impl Default for ValidationConfig {
@@ -22,6 +23,7 @@ impl Default for ValidationConfig {
             strict_reset_checks: true,
             strict_cnot_checks: true,
             strict_parallel_qubit_checks: true,
+            strict_acyclic_checks: true,
         }
     }
 }
@@ -58,6 +60,9 @@ impl<'a> CircuitValidation<'a> {
         if self.config.strict_parallel_qubit_checks {
             self.check_parallel_qubits(&preds, &mut errors);
         }
+        if self.config.strict_acyclic_checks {
+            self.check_acyclic(&preds, &mut errors);
+        }
 
         // C11 is intentionally disabled, as in the original constraints.
         let _ = self.config.strict_cnot_checks;
@@ -65,7 +70,9 @@ impl<'a> CircuitValidation<'a> {
         errors
     }
 
-    // Graph / Operation Helpers -----------------------------------------------------
+    // ---------------------------------------------------------
+    // Graph & Operation Helpers
+    // ---------------------------------------------------------
 
     fn is_before(preds: &Predecessors, earlier: &str, later: &str) -> bool {
         match preds.get(later) {
@@ -122,17 +129,21 @@ impl<'a> CircuitValidation<'a> {
         reachable
     }
 
-    //Constrains checks ------------------------------------------------------
+    // ---------------------------------------------------------
+    // Individual Constraint Checks
+    // ---------------------------------------------------------
 
     /// C6: every measurement must reference an existing qubit and classical store.
     fn check_measurements(&self, errors: &mut Vec<String>) {
-        let qubit_ids: HashSet<&str> = self.circuit.qubits.iter().map(|q| q.id.as_str()).collect();
-        let store_names: HashSet<&str> = self
-            .circuit
-            .classical_stores
-            .iter()
-            .map(|cs| cs.name.as_str())
-            .collect();
+        let mut qubit_ids: HashSet<&str> = HashSet::new();
+        for q in &self.circuit.qubits {
+            qubit_ids.insert(q.id.as_str());
+        }
+
+        let mut store_names: HashSet<&str> = HashSet::new();
+        for cs in &self.circuit.classical_stores {
+            store_names.insert(cs.name.as_str());
+        }
 
         for m in &self.circuit.measures {
             if !qubit_ids.contains(m.qubit.as_str()) || !store_names.contains(m.output.as_str()) {
@@ -233,6 +244,25 @@ impl<'a> CircuitValidation<'a> {
                     }
                 }
             }
+        }
+    }
+
+    /// C14: the flow graph must be acyclic.
+    fn check_acyclic(&self, preds: &Predecessors, errors: &mut Vec<String>) {
+        let mut cyclic_nodes: Vec<&str> = Vec::new();
+
+        for (node, pred_set) in preds {
+            if pred_set.contains(node) {
+                cyclic_nodes.push(node.as_str());
+            }
+        }
+
+        if !cyclic_nodes.is_empty() {
+            cyclic_nodes.sort();
+            errors.push(format!(
+                "C14 Violation: flow graph contains a cycle involving nodes: [{}]",
+                cyclic_nodes.join(", ")
+            ));
         }
     }
 }

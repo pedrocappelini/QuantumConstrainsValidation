@@ -31,6 +31,7 @@ fn main() {
         "grover" => circuits::grover::validate_all(),
         "groverSC" => mutants::grover::grover_self_controlled::validate_all(),
         "groverFO" => mutants::grover::grover_fail_ordered::validate_all(),
+        "groverLoop" => mutants::grover::grover_loop::validate_all(),
 
         "list" => {
             print_circuits();
@@ -64,6 +65,7 @@ fn print_circuits() {
     println!("grover");
     println!("groverSC");
     println!("groverFO");
+    println!("groverLoop");
 }
 
 fn print_usage() {
@@ -78,4 +80,5 @@ fn print_usage() {
     println!("  cargo run -- grover");
     println!("  cargo run -- groverSC");
     println!("  cargo run -- groverFO");
+    println!("  cargo run -- groverLoop");
 }
