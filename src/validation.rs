@@ -53,6 +53,8 @@ impl<'a> CircuitValidation<'a> {
         let circuit = self.circuit;
         let config = &self.config;
 
+        errors.extend(circuit.validate_barriers());
+
         for gate in &circuit.gates {
             if gate.gate_type == GateType::Custom {
                 if gate.custom_gate.is_none() {
@@ -112,6 +114,9 @@ impl<'a> CircuitValidation<'a> {
         }
         for r in &circuit.resets {
             all_nodes.push(r.id.clone());
+        }
+        for barrier in &circuit.barriers {
+            all_nodes.push(barrier.id.clone());
         }
         for fork in &circuit.fork_nodes {
             all_nodes.push(fork.id.clone());

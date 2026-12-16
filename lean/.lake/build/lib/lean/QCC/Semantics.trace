@@ -1,0 +1,5 @@
+{"log":
+ [{"message":
+   ".> LEAN_PATH=.\\.\\.lake\\build\\lib\\lean c:\\Users\\pedro\\.elan\\toolchains\\leanprover--lean4---v4.19.0\\bin\\lean.exe .\\.\\.\\.\\QCC\\Semantics.lean -R .\\.\\.\\. -o .\\.\\.lake\\build\\lib\\lean\\QCC\\Semantics.olean -i .\\.\\.lake\\build\\lib\\lean\\QCC\\Semantics.ilean -c .\\.\\.lake\\build\\ir\\QCC\\Semantics.c --json",
+   "level": "trace"}],
+ "depHash": "16154795878241339564"}

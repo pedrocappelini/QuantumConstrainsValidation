@@ -1,4 +1,4 @@
-use crate::custom_gate_validation::{Complex, ComplexMatrix, CustomGate};
+use crate::custom_gate::{Complex, ComplexMatrix, CustomGate};
 use crate::metamodel::{
     Basis, ClassicalStore, FinalNode, Flow, GateNode, GateType, InitialNode, MeasureNode,
     QuantumCircuit, Qubit, QubitKind,

@@ -1,4 +1,4 @@
-use crate::custom_gate_validation::CustomGate;
+use crate::custom_gate::CustomGate;
 
 //ENUMS
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,11 +77,17 @@ pub struct ResetNode {
     pub qubit: String,
 }
 
+pub struct BarrierNode {
+    pub id: String,
+    pub qubits: Vec<String>,
+}
+
 pub struct Flow {
     pub source: String,
     pub target: String,
     //check source != target
 }
+
 pub struct QuantumCircuit {
     pub name: String,
     pub num_qubits: usize,
@@ -94,11 +100,11 @@ pub struct QuantumCircuit {
     pub gates: Vec<GateNode>,
     pub measures: Vec<MeasureNode>,
     pub resets: Vec<ResetNode>,
+    pub barriers: Vec<BarrierNode>,
     pub classical_stores: Vec<ClassicalStore>,
     pub flows: Vec<Flow>,
 }
 
-//IMPLEMENTATIONS and CHECKS
 impl Qubit {
     pub fn new(id: String, index: usize, kind: QubitKind) -> Self {
         Self { id, index, kind }
@@ -244,6 +250,32 @@ impl ResetNode {
     }
 }
 
+impl BarrierNode {
+    pub fn new(id: String, qubits: Vec<String>) -> Self {
+        Self { id, qubits }
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if self.qubits.is_empty() {
+            return Err(format!(
+                "C12 Violation: barrier '{}' must reference at least one qubit",
+                self.id
+            ));
+        }
+
+        for (index, qubit) in self.qubits.iter().enumerate() {
+            if self.qubits[..index].contains(qubit) {
+                return Err(format!(
+                    "C12 Violation: barrier '{}' references qubit '{}' more than once",
+                    self.id, qubit
+                ));
+            }
+        }
+
+        Ok(())
+    }
+}
+
 impl Flow {
     pub fn new(source: String, target: String) -> Self {
         Self { source, target }
@@ -277,11 +309,38 @@ impl QuantumCircuit {
             gates: Vec::new(),
             measures: Vec::new(),
             resets: Vec::new(),
+            barriers: Vec::new(),
             classical_stores: Vec::new(),
             flows: Vec::new(),
         }
     }
+    pub fn validate_barriers(&self) -> Vec<String> {
+        let mut errors = Vec::new();
+
+        for barrier in &self.barriers {
+            if let Err(error) = barrier.validate() {
+                errors.push(error);
+                continue;
+            }
+
+            for qubit in &barrier.qubits {
+                if !self.qubits.iter().any(|defined| defined.id == *qubit) {
+                    errors.push(format!(
+                        "C12 Violation: barrier '{}' references unknown qubit '{}'",
+                        barrier.id, qubit
+                    ));
+                }
+            }
+        }
+
+        errors
+    }
+
     pub fn validate(&self) -> Result<(), String> {
+        if let Some(error) = self.validate_barriers().first() {
+            return Err(error.clone());
+        }
+
         if self.num_qubits < 1 {
             return Err("numQubits must be >= 1".to_string());
         }
@@ -382,6 +441,11 @@ impl QuantumCircuit {
                     found = true;
                 }
             }
+            for barrier in &self.barriers {
+                if f.source == barrier.id {
+                    found = true;
+                }
+            }
             for fk in &self.fork_nodes {
                 if f.source == fk.id {
                     found = true;
@@ -414,6 +478,11 @@ impl QuantumCircuit {
             }
             for r in &self.resets {
                 if f.target == r.id {
+                    found = true;
+                }
+            }
+            for barrier in &self.barriers {
+                if f.target == barrier.id {
                     found = true;
                 }
             }

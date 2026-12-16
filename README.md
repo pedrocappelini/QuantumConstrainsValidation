@@ -5,9 +5,9 @@ QCC is a small Rust project for describing and validating quantum circuits.
 The project currently contains:
 
 - A Rust metamodel for quantum circuits.
-- Validation rules for measurements, classical dependencies, terminal measurements, and resets.
-- A teleportation circuit used as the valid example.
-- Individual malformed versions of the teleportation circuit, one for each active validation rule.
+- Validation rules for measurements, classical dependencies, terminal measurements, resets, and barriers.
+- A Bernstein–Vazirani circuit with barriers, alongside the teleportation example.
+- Malformed circuit mutants that demonstrate validation failures.
 - A command-line interface for running a circuit and displaying its validation errors.
 
 ## Running the project
@@ -21,6 +21,12 @@ cargo run -- list
 This shows the available circuits:
 
 ```text
+bv-barrier
+bv-barrier-mutant
+simple-barrier
+SBmutant1
+SBmutant2
+SBmutant3
 teleportation
 teleportation-c6
 teleportation-c7
@@ -30,6 +36,39 @@ grover
 grover-mutant
 qft
 qft-mutant
+custom-phase
+```
+
+To validate the Bernstein–Vazirani circuit with barriers:
+
+```bash
+cargo run -- bv-barrier
+```
+
+Expected output:
+
+```text
+bv-barrier: all constraints passed
+```
+
+The mutant uses an undeclared qubit in a barrier and should fail C12:
+
+```bash
+cargo run -- bv-barrier-mutant
+```
+
+The one-qubit example is an H gate, a barrier on `q0`, and a measurement:
+
+```bash
+cargo run -- simple-barrier
+```
+
+Its three full-copy mutants each demonstrate one C12 failure:
+
+```bash
+cargo run -- SBmutant1  # empty barrier qubit list
+cargo run -- SBmutant2  # unknown qubit
+cargo run -- SBmutant3  # duplicate qubit
 ```
 
 To validate the working teleportation circuit:
@@ -47,6 +86,10 @@ teleportation: all constraints passed
 To run one of the malformed circuits:
 
 ```bash
+cargo run -- bv-barrier-mutant
+cargo run -- SBmutant1
+cargo run -- SBmutant2
+cargo run -- SBmutant3
 cargo run -- teleportation-c6
 cargo run -- teleportation-c7
 cargo run -- teleportation-c9
@@ -55,6 +98,7 @@ cargo run -- grover
 cargo run -- grover-mutant
 cargo run -- qft
 cargo run -- qft-mutant
+cargo run -- custom-phase
 ```
 
 A malformed circuit exits with status `1` and prints the violations found. For example:
@@ -65,6 +109,23 @@ teleportation-c7: 1 constraint violation(s)
 ```
 
 The command-line program is in `src/main.rs`. It selects a circuit by name, builds it, runs the validator, and prints all detected violations.
+
+`custom-phase` is a separate one-qubit circuit that applies H, then a custom S phase gate, then H, and measures the qubit. Its custom gate is described by its action on the computational basis: `|0>` maps to `|0>`, and `|1>` maps to `i|1>`. The Rust example builds the matrix from that semantic mapping before passing it to the existing numerical validator.
+
+## Lean custom-gate proof prototype
+
+The `lean/` directory contains a standalone Lean 4 project for the semantic-to-matrix proof. A gate semantics maps each input basis state to the amplitudes of its output basis states. `matrixOfSemantics` derives the matrix columns from that definition; the gate does not provide a separate matrix.
+
+The first example is the one-qubit S phase gate. Lean proves the derived matrix is unitary using exact Gaussian-integer amplitudes. A second theorem shows that a gate which scales `|0>` by 2 is not unitary. This initial scalar representation is deliberately small: it supports this exact phase example, but not gates such as H that require irrational amplitudes.
+
+With Lean 4 installed through `elan`, build the proof project from the repository root:
+
+```bash
+cd lean
+lake build
+```
+
+This Lean prototype and the Rust circuit are currently separate examples of the same semantics; Rust does not yet invoke Lean. The Rust validator still checks its generated `f64` matrix with a tolerance, while Lean proves the exact semantic example.
 
 ## Validation rules
 
@@ -87,7 +148,11 @@ A gate cannot operate on a qubit after that qubit has been measured.
 
 A reset must have a previous reachable operation on the same qubit.
 
-The Grover mutant tests the terminal measurement rule. In the current validator, using a qubit after measuring it is C9; C10 is the reset rule.
+### C12: Barrier operands
+
+A barrier must name at least one qubit, every named qubit must exist in the circuit, and qubits cannot be repeated. `SBmutant1`, `SBmutant2`, and `SBmutant3` each violate exactly one of these checks. Barriers are graph nodes, so operations before and after them retain their circuit ordering.
+
+The Bernstein–Vazirani mutant references a non-existent qubit in a barrier. The Grover mutant tests the terminal measurement rule. In the current validator, using a qubit after measuring it is C9; C10 is the reset rule.
 
 ## Reachability
 
